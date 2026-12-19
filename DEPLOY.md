@@ -1,4 +1,4 @@
-# Production deploy — Vercel + TiDB Cloud + Cloudflare R2 + Resend + OpenAI
+# Production deploy — Vercel + TiDB Cloud + Cloudflare R2 + Resend + Claude/OpenAI
 
 > **Verzió:** V11.13 (Manus-leválasztás után). Ez a guide vezet végig egy nulláról-kezdéses prod-deploy-on, ami **havi ~$0-15-be kerül** kezdetben (mindenki free tieren elindul).
 
@@ -15,15 +15,20 @@ vektor-kereséshez használt `embedding_vec` oszloppal együtt.
 | Változó | Érték / megjegyzés |
 |---|---|
 | `DATABASE_URL` | **a TiDB connection string** (a `?ssl=` rész nem kell — a kód automatikusan TLS-t használ távoli hosztnál). A végén a **saját adatbázis** neve legyen, ne `/sys`! |
-| `OPENAI_API_KEY` | az OpenAI kulcs (válasz-generálás + embeddingek) |
+| `ANTHROPIC_API_KEY` | a Claude-kulcs. Ha megvan, a válaszokat Claude írja (lásd „AI-szolgáltatók” lent) |
+| `OPENAI_API_KEY` | az OpenAI-kulcs. Ez adja a keresés embeddingjeit, és Claude-kulcs nélkül a válaszokat is |
 | `BETTER_AUTH_SECRET` | hosszú véletlen string (`openssl rand -base64 32`) |
 | `BETTER_AUTH_URL` | a deploy URL-je, pl. `https://<projekt>.vercel.app` |
 | `DEMO_PASSWORD` | **a bemutató jelszava** — ettől jelenik meg a „Demo belépés" a login oldalon |
 | `NODE_ENV` | `production` |
 
-Opcionális: `LLM_MODEL` (alap: `gpt-4o-mini`), `EMBEDDING_MODEL`
-(alap: `text-embedding-3-small`), `DEMO_USER_EMAIL`, valamint az R2/Resend
-változók (a demóhoz nem szükségesek).
+A két AI-kulcsból legalább egy kell. A `.env.example` mostani beállítása csak
+Claude. Az OpenAI-kulcs akkor kell, ha szemantikus (jelentés szerinti) keresést
+is szeretnél.
+
+Opcionális: `ANTHROPIC_MODEL`, `LLM_PROVIDER`, `LLM_MODEL`, `EMBEDDING_MODEL`,
+`LLM_MAX_TOKENS` (lásd „AI-szolgáltatók”), `DEMO_USER_EMAIL`, valamint az
+R2/Resend változók (a demóhoz nem szükségesek).
 
 ### Vercel csomag: a Hobby is elég
 
@@ -73,9 +78,9 @@ Ezután minden `git push` automatikusan új deployt indít.
                                        │
               ┌────────────┬───────────┼──────────┬──────────┐
               ▼            ▼           ▼          ▼          ▼
-         TiDB Cloud   Cloudflare    OpenAI    Resend    Better-auth
-         (MySQL)         R2          (LLM)    (email)    sessions
-                       (storage)             (magic-link)
+         TiDB Cloud   Cloudflare   Claude /   Resend    Better-auth
+         (MySQL)         R2        OpenAI     (email)    sessions
+                       (storage)    (AI)    (magic-link)
 ```
 
 ## Költségek (induló pilot — 1 cég, ~20 user)
@@ -85,7 +90,8 @@ Ezután minden `git push` automatikusan új deployt indít.
 | **Vercel** | Hobby plan: ingyenes | 0 USD (Pro: $20/hó ha SSE-stream gond, vagy ha >10s function) |
 | **TiDB Cloud Serverless** | 5GB storage, 250M RUs/hó | 0 USD pilot-on bőven elég |
 | **Cloudflare R2** | 10GB storage, no egress fee | 0 USD pilot-on, 0.015 USD/GB efelett |
-| **OpenAI** | nincs free, pay-as-you-go | $5-20/hó tipikus pilot (gpt-4o-mini + text-embedding-3-small) |
+| **Anthropic (Claude)** | nincs free, pay-as-you-go | a választott modelltől függ (a Haiku a legolcsóbb) |
+| **OpenAI** | nincs free, pay-as-you-go | embeddingre pár dollár/hó; ha a chat is OpenAI-on fut, $5-20/hó (gpt-4o-mini) |
 | **Resend** | 100 e-mail/nap, 3000/hó | 0 USD pilot-on |
 | **Custom domain** (opcionális) | Magyar .hu domain ~3000 Ft/év | ~250 Ft/hó |
 
@@ -131,7 +137,44 @@ R2_BUCKET=compliance-checker-prod
 
 ---
 
-## 3. OpenAI (LLM + embeddings)
+## 3. AI-szolgáltatók: Claude (chat) és OpenAI (embedding)
+
+Két külön feladat van, és a kettő más szolgáltatón fut:
+
+- **Chat**: ez írja a választ, fogalmazza át a kérdést, rendezi újra a találatokat, és ez végzi a megfelelőség-elemzést. Claude-dal vagy OpenAI-jal megy.
+- **Embedding**: a szöveget számsorrá alakítja, így a kereső jelentés szerint is talál, nem csak kulcsszóra. Ez mindig OpenAI (`text-embedding-3-small`), mert az Anthropicnak nincs embedding-API-ja. A betöltött vektorok 1536 hosszúak, ezért a modellt ne cseréld le.
+
+**Melyik szolgáltató írja a választ?** Ezt a `server/_core/env.ts` → `getChatProvider()` dönti el:
+
+1. Ha be van állítva az `LLM_PROVIDER` (`anthropic`, `openai` vagy `forge`), az nyer. Csak akkor állítsd be, ha a hozzá tartozó kulcs is megvan.
+2. Különben: ha van `ANTHROPIC_API_KEY`, Claude. Ha nincs, de van `OPENAI_API_KEY`, OpenAI.
+
+**Mi történik, ha egy kulcs hiányzik?**
+
+| Beállított kulcsok | Chat | Embedding / szemantikus keresés |
+|---|---|---|
+| Claude + OpenAI (ajánlott) | Claude | OpenAI |
+| csak Claude | Claude | nincs, a kereső kulcsszóval és Claude-os újrarendezéssel megy |
+| csak OpenAI | OpenAI | OpenAI |
+| egyik sem | nincs, az AI-s funkciók (pl. compliance-elemzés, régi kereső) hibát adnak | a v2 kereső csak kulcsszóra keres, újrarendezés nélkül |
+
+Deploy után a `https://<projekt>.vercel.app/api/health` megmutatja, mi él: `hasAnthropicKey`, `hasOpenAiKey` és `chatProvider`. Titkot nem ad vissza.
+
+### 3/a. Anthropic (Claude) – chat
+
+1. https://console.anthropic.com → bejelentkezés
+2. **Settings → API keys** → „Create Key”, név: `compliance-checker-prod`
+3. **Billing**: tölts fel kreditet, és állíts be havi limitet
+
+Env-változók:
+```
+ANTHROPIC_API_KEY=sk-ant-...
+ANTHROPIC_MODEL=claude-haiku-4-5   # opcionális; ha nincs megadva, claude-opus-5-5
+```
+
+Modellválasztás: a kereső minden kérdésnél újrarendezi a találatokat, ezért a modell sebessége és ára sokat számít. A `claude-haiku-4-5` gyors és olcsó. A `claude-sonnet-5-5` erősebb, a `claude-opus-5-5` a legerősebb, de lassabb és drágább. Ha nem veszed fel az `ANTHROPIC_MODEL`-t, a kód a `claude-opus-5-5`-öt használja. Üres értékkel ne vedd fel, mert akkor a Claude-hívások hibát adnak.
+
+### 3/b. OpenAI – embedding (és ha kell, chat)
 
 1. https://platform.openai.com → bejelentkezés
 2. Bal sávban: **API keys** → "Create new secret key"
@@ -144,9 +187,21 @@ R2_BUCKET=compliance-checker-prod
 Env-változók:
 ```
 OPENAI_API_KEY=sk-proj-...
-LLM_MODEL=gpt-4o-mini       # vagy gpt-4o ha komolyabb minőség kell, ~17x drágább
-EMBEDDING_MODEL=text-embedding-3-small
+EMBEDDING_MODEL=text-embedding-3-small  # alapértelmezés, ne változtasd (1536 dimenzió)
+LLM_MODEL=gpt-4o-mini                   # csak akkor számít, ha a chat OpenAI-on fut
+# OPENAI_BASE_URL=https://api.openai.com  # OpenRouter vagy Azure OpenAI esetén írd át
 ```
+
+Ha Claude-kulcs mellett is OpenAI-jal akarod a chatet: `LLM_PROVIDER=openai`.
+A válasz hosszának felső korlátja mindkét szolgáltatónál `LLM_MAX_TOKENS` (alap: 8192).
+
+### 3/c. Kereső: v2 és a régi motor
+
+A fő kereső (`/search`) a v2, hivatkozás-központú motor: szakaszt, oldalszámot és idézhető hivatkozást ad a `v2_*` táblákból. A régi motor a `/search-legacy` címen él tovább összevetésre, a menüben nem látszik.
+
+A tervben szereplő `SEARCH_ENGINE=v2` kapcsolót a kód nem olvassa. A v2 kereső mindig be van kapcsolva, ezt az env-változót nem kell beállítani. A régi motorra a `client/src/App.tsx` útvonalainak átírásával lehet visszaállni.
+
+A v2 kereső OpenAI-kulccsal szemantikus és kulcsszavas ágat is futtat. OpenAI-kulcs nélkül csak a kulcsszavas ág fut, magyar szótövezéssel és szinonimákkal. Ha van chat-kulcs, a találatokat a chat-modell rendezi újra. Ha nincs, a kereső akkor is ad találatot, csak újrarendezés nélkül.
 
 ---
 
@@ -194,10 +249,13 @@ R2_ACCESS_KEY_ID=...
 R2_SECRET_ACCESS_KEY=...
 R2_BUCKET=compliance-checker-prod
 
-# OpenAI (3. lépésből)
-OPENAI_API_KEY=sk-proj-...
-LLM_MODEL=gpt-4o-mini
+# AI (3. lépésből) – legalább az egyik kulcs kell; OpenAI csak a szemantikus kereséshez
+ANTHROPIC_API_KEY=sk-ant-...        # chat (Claude)
+ANTHROPIC_MODEL=claude-haiku-4-5    # opcionális, alap: claude-opus-5-5
+OPENAI_API_KEY=sk-proj-...          # embedding (és Claude-kulcs nélkül a chat is)
 EMBEDDING_MODEL=text-embedding-3-small
+# LLM_PROVIDER=openai               # csak ha Claude-kulcs mellett is OpenAI-chat kell
+# LLM_MODEL=gpt-4o-mini             # OpenAI-chat modellje
 
 # Resend (4. lépésből)
 RESEND_API_KEY=re_...
@@ -268,7 +326,7 @@ Belépés után:
 1. **`/projects`** → "Új projekt" → "Tesztprojekt" — sikeres?
 2. **`/knowledge-base`** → drag-drop egy kis PDF-et — sikeres feltöltés? (R2 tesztelés)
 3. **`/regulations`** → "Új jogszabály" → URL-alapú forrás. "Letöltés" gomb működik?
-4. **`/search`** → "Mik a tűzállósági követelmények?" — válasz jön? (OpenAI tesztelés)
+4. **`/search`** → "Mik a tűzállósági követelmények?" — jönnek találatok hivatkozással? A kulcsokat ez nem teszteli, mert találat kulcs nélkül is jön. Azt a `/api/health` mutatja: `chatProvider` (melyik szolgáltató írja a választ) és `hasOpenAiKey`.
 5. **`/admin`** → 1 user látszódik (te), stats grid mutatja az 1 projektet, 0/1/0 stb. számokat.
 6. **Bell-ikon** → 0 értesítés (vagy 1, ha egy projekt-tagot adtál hozzá magadnak).
 7. **`/settings`** → "Megjelenés" → Sötét téma kapcsoló működik?

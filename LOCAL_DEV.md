@@ -1,6 +1,6 @@
 # Lokális fejlesztői környezet
 
-Ez az útmutató bemutatja, hogyan futtasd a Compliance Checker alkalmazást a saját gépeden Manus érintése nélkül. **Csak fejlesztésre / tesztelésre** — production-deploy továbbra is a Manus WebDev platformján történik.
+Ez az útmutató bemutatja, hogyan futtasd a Compliance Checker alkalmazást a saját gépeden. **Csak fejlesztésre / tesztelésre** — az éles deploy Vercelen fut, lásd `DEPLOY.md`.
 
 ## Mit fogsz kapni
 
@@ -12,7 +12,7 @@ Ez az útmutató bemutatja, hogyan futtasd a Compliance Checker alkalmazást a s
 
 ## Mit NEM kapsz lokálisan alapból
 
-- **LLM**: a Szabványkereső / compliance-elemzés / embedding-generálás csak akkor megy, ha be van állítva az `OPENAI_API_KEY` env (vagy a legacy `BUILT_IN_FORGE_*`). UI nélküle is körbenézhető.
+- **AI**: a compliance-elemzés és a régi kereső (`/search-legacy`) csak AI-kulccsal megy. A Szabványkereső kulcs nélkül is ad találatot, de csak kulcsszóra keres, újrarendezés nélkül. A chat Claude-dal (`ANTHROPIC_API_KEY`) vagy OpenAI-jal (`OPENAI_API_KEY`) fut, az embedding mindig OpenAI. Részletek lent, az „AI-kulcsok lokálisan” részben. A UI kulcs nélkül is körbenézhető.
 - **Object storage**: dokumentum-feltöltés csak `R2_*` env-ekkel (Cloudflare R2) vagy legacy `BUILT_IN_FORGE_*`-szal.
 - **Email-küldés**: a magic-link e-mail jelenleg csak a szerver console-ra logolódik (a linket onnan kell kimásolni). M5+ tartalmaz majd valódi SMTP/Resend integrációt.
 
@@ -75,6 +75,24 @@ cp .env.example .env
 ```
 
 A default értékek illeszkednek a Docker-compose-hoz. **De a `LOCAL_DEV_USER_ID` mezőt egyelőre hagyd üresen** — az 5. lépésben fogjuk kitölteni.
+
+### AI-kulcsok lokálisan
+
+A `.env`-ben ezek számítanak:
+
+| Változó | Mire jó |
+|---|---|
+| `ANTHROPIC_API_KEY` | Claude-kulcs. Ha megvan, a chat (válasz, átfogalmazás, újrarendezés, elemzés) Claude-dal fut. |
+| `ANTHROPIC_MODEL` | Claude-modell. A `.env.example` a gyors és olcsó `claude-haiku-4-5`-öt adja; ha a sort törlöd vagy kikommenteled, a kód a `claude-opus-5-5`-öt használja. Üres értékkel (`ANTHROPIC_MODEL=`) ne hagyd, mert akkor a Claude-hívások hibát adnak. |
+| `OPENAI_API_KEY` | OpenAI-kulcs. Ez adja az embeddinget (szemantikus keresés), és Claude-kulcs nélkül a chatet is. |
+| `LLM_PROVIDER` | Opcionális kényszerítés: `anthropic` vagy `openai`. Csak a hozzá tartozó kulccsal együtt állítsd be. |
+| `LLM_MODEL` | OpenAI chat-modell (alap: `gpt-4o-mini`), csak OpenAI-chatnél számít. |
+| `EMBEDDING_MODEL` | Alap: `text-embedding-3-small`. Ne változtasd, a betöltött vektorok ehhez kötöttek (1536 dimenzió). |
+| `LLM_MAX_TOKENS` | A válasz hosszának felső korlátja (alap: 8192). |
+
+Csak Claude-kulccsal is működik a kereső, de embedding nélkül csak kulcsszóra keres (magyar szótövezéssel és szinonimákkal), a találatokat Claude rendezi újra. A `http://localhost:3000/api/health` megmutatja, melyik szolgáltató fut (`chatProvider`).
+
+A fő kereső (`/search`) a v2, hivatkozás-központú motor, a régi a `/search-legacy` címen érhető el. A tervben szereplő `SEARCH_ENGINE=v2` kapcsolót a kód nem olvassa, a v2 mindig be van kapcsolva, nem kell beállítani.
 
 ## 4. Séma-migráció
 
@@ -160,9 +178,9 @@ docker compose stop    # nem törli az adatokat
 
 ## Production deploy különbsége
 
-A `LOCAL_DEV_USER_ID` env változó **csak `NODE_ENV !== "production"` mellett** hat (server/_core/context.ts → `maybeLoadDevUser` → első ellenőrzés). Production build-ben a sor nullára ágazik, így a Manus OAuth flow lép helyébe akkor is, ha valaki accidentally beállítja az env-et.
+A `LOCAL_DEV_USER_ID` env változó **csak `NODE_ENV !== "production"` mellett** hat (server/_core/context.ts → `maybeLoadDevUser` → első ellenőrzés). Production build-ben a sor nullára ágazik, így a rendes belépés (better-auth magic-link) lép helyébe akkor is, ha valaki véletlenül beállítja az env-et.
 
-Plusz prod-on a `.env` fájl alapból nincs jelen — Manus saját env-injection mechanizmusát használja.
+Plusz prod-on a `.env` fájl nincs jelen, az env-változókat a Vercel adja (lásd `DEPLOY.md`).
 
 ## Hibakeresés
 
@@ -174,4 +192,4 @@ Plusz prod-on a `.env` fájl alapból nincs jelen — Manus saját env-injection
 
 **A protected endpointok 401/UNAUTHORIZED-ot adnak** → a `LOCAL_DEV_USER_ID` env nincs beállítva, vagy nem a `seed-dev-user.mjs`-szel létrehozott ID-re mutat. Restartolj `pnpm dev`-et az env-frissítés után.
 
-**A Szabványkereső "LLM hiba"-t ad** → ez várt lokálisan, mert a `BUILT_IN_FORGE_API_KEY` nincs beállítva. A UI körbenézhető, csak az LLM-igénylő flow-k nem mennek.
+**A compliance-elemzés vagy a régi kereső (`/search-legacy`) hibát ad, vagy a Szabványkereső találatai gyengén vannak sorba rendezve** → valószínűleg nincs AI-kulcs. Állítsd be az `ANTHROPIC_API_KEY`-t vagy az `OPENAI_API_KEY`-t a `.env`-ben, majd indítsd újra a `pnpm dev`-et. A `/api/health` `chatProvider` mezője ilyenkor `null`.
