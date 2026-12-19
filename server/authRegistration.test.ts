@@ -154,6 +154,52 @@ describe("meglévő felhasználó", () => {
   });
 });
 
+describe("kilépés és admin által felvett felhasználó", () => {
+  const signIn = async (auth: ReturnType<typeof setup>["auth"]) => {
+    const res = await auth.handler(new Request(linkFromMail()));
+    return res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+  };
+
+  it("a kilépés (a kliens hívásával azonos kérés) megszünteti a munkamenetet", async () => {
+    const { db, auth, post } = setup();
+    await requestLink(post, KNOWN);
+    const cookie = await signIn(auth);
+    expect(db.session).toHaveLength(1);
+
+    // Ugyanúgy, ahogy a useAuth.logout küldi: POST, JSON fejléc, törzs nélkül.
+    const res = await auth.handler(
+      new Request(`${BASE}/api/auth/sign-out`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: BASE, cookie },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(db.session).toHaveLength(0);
+    const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
+    expect(session).toBeNull();
+  });
+
+  it("az admin által később felvett felhasználó be tud lépni", async () => {
+    const { db, auth, post } = setup();
+    // Az admin.createUser közvetlenül a users táblába ír, a better-auth megkerülésével.
+    db.user!.push({
+      id: 2,
+      email: "uj@example.com",
+      name: "Új Felhasználó",
+      emailVerified: false,
+      image: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await requestLink(post, "uj@example.com");
+    expect(send).toHaveBeenCalledTimes(1);
+    const cookie = await signIn(auth);
+    const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
+    expect(session?.user.email).toBe("uj@example.com");
+    expect(db.user).toHaveLength(2);
+  });
+});
+
 describe("más útvonalak", () => {
   it.each([
     ["/sign-up/email", { email: "idegen@example.com", password: "valami-jelszo-123", name: "X" }],
