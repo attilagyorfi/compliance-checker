@@ -54,3 +54,18 @@ export function withViewerPage(search: string, page: number): string {
   const s = params.toString();
   return s ? `?${s}` : "";
 }
+
+/**
+ * Melyik oldal van a görgető nézet tetején? `tops[i]` az (i+1). oldal tetejének
+ * függőleges pozíciója (növekvő sorrendben). Az az oldal számít aktuálisnak,
+ * amelynek a teteje a nézet teteje (+ kis tűrés) fölött van utoljára.
+ */
+export function pageAtScrollTop(tops: number[], scrollTop: number, tolerance = 4): number {
+  if (!tops.length) return 1;
+  let page = 1;
+  for (let i = 0; i < tops.length; i++) {
+    if (tops[i] <= scrollTop + tolerance) page = i + 1;
+    else break;
+  }
+  return page;
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { isSafeSlug, resolveLocalPdfPath, standardsPdfDir, DEFAULT_STANDARDS_PDF_DIR } from "./pdfSource";
@@ -46,6 +46,13 @@ describe("resolveLocalPdfPath", () => {
   it("null, ha a slug nem biztonságos", () => {
     expect(resolveLocalPdfPath("../MSZ_EN_1990", dir)).toBeNull();
     expect(resolveLocalPdfPath(null, dir)).toBeNull();
+  });
+  it("null, ha a fájl egy kifelé mutató szimbolikus link", () => {
+    const outside = mkdtempSync(path.join(tmpdir(), "std-pdf-kint-"));
+    writeFileSync(path.join(outside, "titok.pdf"), "%PDF");
+    symlinkSync(path.join(outside, "titok.pdf"), path.join(dir, "MSZ_EN_LINK.pdf"));
+    expect(resolveLocalPdfPath("MSZ_EN_LINK", dir)).toBeNull();
+    rmSync(outside, { recursive: true, force: true });
   });
   it("null, ha a könyvtár nem létezik", () => {
     expect(resolveLocalPdfPath("MSZ_EN_1990", path.join(dir, "nincs"))).toBeNull();

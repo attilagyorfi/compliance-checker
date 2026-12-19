@@ -304,6 +304,13 @@ SELECT id, email, role FROM users WHERE role = 'admin' OR BINARY email <> LOWER(
 
 ---
 
+## 5/b. Szabvány-PDF-ek a nézegetőhöz (helyi szerver)
+
+Attila döntése (2026-12-19): a szabvány-PDF-ek a saját szerveren maradnak, felhőbe nem kerülnek. A `/api/v2/pdf/:chunkId` a helyi könyvtárból olvas: `STANDARDS_PDF_DIR`, ha üres, `data/standards-pdf/<slug>.pdf` (gitignore-olt).
+
+- **Helyi szerveren** (`pnpm build && pnpm start`, production módban): futtasd a `node ingestion/copy-local-pdfs.mjs` parancsot, és a nézegető innen kapja a PDF-et. Ne `pnpm dev`-vel szolgáld ki a PDF-eket a hálózatra.
+- **Vercelen** nincs tartós helyi fájlrendszer, és a függvényválasz mérete is korlátos (~4,5 MB). Ott a helyi forrás nem érhető el: a nézegető csak a korábban R2-be feltöltött (`pdf_r2_key`) dokumentumokat nyitja meg, a többinél „A PDF nem tölthető be” üzenetet mutat. Új R2-feltöltés nincs.
+
 ## 6. Custom domain (opcionális)
 
 1. Domain regisztráció: domain.hu / dotroll.hu / namecheap.com (pl. `tervmegfeleloseg.hu`)

@@ -78,11 +78,36 @@ describe("GET /api/v2/pdf/:chunkId", () => {
     expect((await fetch(`${base}/api/v2/pdf/7`)).status).toBe(404);
   });
 
-  it("helyi fájl hiányában a régi R2-kulcsra esik vissza", async () => {
+  it("helyi fájl hiányában a régi R2-kulcsra esik vissza (sikeres R2-válasz)", async () => {
     mocks.row = { r2Key: "standards/MSZ_EN_2000.pdf", slug: "MSZ_EN_2000" };
-    mocks.storageGet.mockResolvedValue({ url: `${base}/__nincs__` });
-    const r = await fetch(`${base}/api/v2/pdf/7`);
-    expect(mocks.storageGet).toHaveBeenCalledWith("standards/MSZ_EN_2000.pdf");
-    expect(r.status).not.toBe(200);
+    mocks.storageGet.mockResolvedValue({ url: "https://r2.example.test/standards/MSZ_EN_2000.pdf" });
+    const realFetch = globalThis.fetch;
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input).startsWith("https://r2.example.test/")) return new Response("%PDF-r2", { status: 200 });
+      return realFetch(input as RequestInfo, init);
+    });
+    try {
+      const r = await realFetch(`${base}/api/v2/pdf/7`);
+      expect(mocks.storageGet).toHaveBeenCalledWith("standards/MSZ_EN_2000.pdf");
+      expect(r.status).toBe(200);
+      expect(await r.text()).toBe("%PDF-r2");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("R2-hiba esetén 502", async () => {
+    mocks.row = { r2Key: "standards/MSZ_EN_2000.pdf", slug: "MSZ_EN_2000" };
+    mocks.storageGet.mockResolvedValue({ url: "https://r2.example.test/x.pdf" });
+    const realFetch = globalThis.fetch;
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input).startsWith("https://r2.example.test/")) return new Response("nope", { status: 403 });
+      return realFetch(input as RequestInfo, init);
+    });
+    try {
+      expect((await realFetch(`${base}/api/v2/pdf/7`)).status).toBe(502);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

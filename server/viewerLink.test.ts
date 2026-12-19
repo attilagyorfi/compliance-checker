@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildViewerUrl, parseViewerParams, withViewerPage } from "@shared/viewerLink";
+import { buildViewerUrl, pageAtScrollTop, parseViewerParams, withViewerPage } from "@shared/viewerLink";
 
 describe("viewer mélylink", () => {
   it("oldalszámmal és kereséssel épít linket, és vissza is olvasható", () => {
@@ -36,5 +36,29 @@ describe("viewer mélylink", () => {
     expect(withViewerPage("?chunk=5&slug=a&q=x&page=2", 9)).toBe("?chunk=5&slug=a&q=x&page=9");
     expect(withViewerPage("?chunk=5&slug=a", 4)).toBe("?chunk=5&slug=a&page=4");
     expect(withViewerPage("?chunk=5&page=4", 0)).toBe("?chunk=5");
+  });
+});
+
+describe("pageAtScrollTop", () => {
+  // 3 oldal, 1000px magas, 16px réssel
+  const tops = [16, 1032, 2048];
+  it("a nézet tetején lévő oldalt adja, nem az előtöltött előzőt", () => {
+    expect(pageAtScrollTop(tops, 0)).toBe(1);
+    expect(pageAtScrollTop(tops, 1032)).toBe(2);
+    expect(pageAtScrollTop(tops, 1500)).toBe(2);
+    expect(pageAtScrollTop(tops, 2048)).toBe(3);
+    expect(pageAtScrollTop(tops, 99999)).toBe(3);
+  });
+  it("a tűréssel a kiemelésre (−70px) görgetett nézet is a kiemelés oldalát adja", () => {
+    expect(pageAtScrollTop(tops, 1032 + 10 - 70, 80)).toBe(2);
+  });
+  it("üres listára 1", () => {
+    expect(pageAtScrollTop([], 500)).toBe(1);
+  });
+  it("oda-vissza: a mélylink oldala újratöltés után sem csúszik", () => {
+    // page=2 linkkel nyitva a 2. oldal tetejére görgetünk → az URL-be ismét 2 kerül
+    const link = parseViewerParams("?chunk=1&slug=a&page=2")!;
+    const reported = pageAtScrollTop(tops, tops[link.page! - 1], 80);
+    expect(withViewerPage("?chunk=1&slug=a&page=2", reported)).toBe("?chunk=1&slug=a&page=2");
   });
 });

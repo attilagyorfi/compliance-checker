@@ -9,7 +9,7 @@
  * Célkönyvtár: `STANDARDS_PDF_DIR` env, különben `data/standards-pdf` a repo
  * gyökeréhez képest (gitignore-olt).
  *
- * Idempotens: azonos méretű célfájlt kihagy, eltérőt felülír.
+ * Idempotens: azonos tartalmú (SHA-256) célfájlt kihagy, eltérőt felülír.
  *
  * Futtatás a repo gyökeréből:
  *   node ingestion/copy-local-pdfs.mjs            # minden preview
@@ -19,15 +19,20 @@
 import "dotenv/config";
 import { readFileSync, readdirSync, statSync, existsSync, mkdirSync, copyFileSync } from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 
-const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PREVIEW = path.join(HERE, "preview");
 const TARGET = path.resolve(process.cwd(), process.env.STANDARDS_PDF_DIR?.trim() || path.join("data", "standards-pdf"));
 const SAFE_SLUG = /^[A-Za-z0-9._-]+$/;
+const sha256 = (p) => createHash("sha256").update(readFileSync(p)).digest("hex");
 
 function main() {
   const args = process.argv.slice(2);
-  const only = args.includes("--only") ? args[args.indexOf("--only") + 1].toLowerCase() : null;
+  const onlyIdx = args.indexOf("--only");
+  if (onlyIdx >= 0 && !args[onlyIdx + 1]) { console.error("A --only után add meg a keresett részt (pl. --only 1992)."); process.exit(1); }
+  const only = onlyIdx >= 0 ? args[onlyIdx + 1].toLowerCase() : null;
   if (!existsSync(PREVIEW)) { console.error(`Nincs preview-könyvtár: ${PREVIEW} (előbb parse_all.py)`); process.exit(1); }
   mkdirSync(TARGET, { recursive: true });
 
@@ -46,7 +51,7 @@ function main() {
       if (!src || !existsSync(src)) { console.log(`⚠ ${slug}: forrás-PDF nincs meg (${src})`); noFile++; continue; }
       const dest = path.join(TARGET, `${slug}.pdf`);
       const size = statSync(src).size;
-      if (existsSync(dest) && statSync(dest).size === size) { console.log(`= ${slug}: kész`); skipped++; continue; }
+      if (existsSync(dest) && statSync(dest).size === size && sha256(dest) === sha256(src)) { console.log(`= ${slug}: kész`); skipped++; continue; }
       copyFileSync(src, dest);
       console.log(`→ ${slug}: bemásolva (${(size / 1024).toFixed(0)} KB)`);
       copied++;

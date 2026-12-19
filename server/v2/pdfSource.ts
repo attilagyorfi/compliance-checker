@@ -8,7 +8,7 @@
  * repóba). Feltölteni az `ingestion/copy-local-pdfs.mjs` szkripttel lehet.
  */
 
-import { existsSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
 export const DEFAULT_STANDARDS_PDF_DIR = path.join("data", "standards-pdf");
@@ -42,8 +42,12 @@ export function resolveLocalPdfPath(slug: string | null | undefined, dir: string
   if (path.dirname(file) !== root) return null;
   try {
     if (!existsSync(file) || !statSync(file).isFile()) return null;
+    // Szimbolikus link se vezessen ki a könyvtárból.
+    const realRoot = realpathSync(root);
+    const realFile = realpathSync(file);
+    if (path.dirname(realFile) !== realRoot) return null;
+    return realFile;
   } catch {
     return null;
   }
-  return file;
 }

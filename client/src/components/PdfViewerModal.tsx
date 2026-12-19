@@ -17,6 +17,7 @@ import { createPortal } from "react-dom";
 import { X, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Loader2, ExternalLink, AlertTriangle, Download } from "lucide-react";
 import { toast } from "sonner";
 import { pdfjsLib } from "@/lib/pdf";
+import { pageAtScrollTop } from "@shared/viewerLink";
 
 export interface ViewerHighlight { pdfPage: number; bbox: number[]; }
 
@@ -51,9 +52,13 @@ export default function PdfViewerModal({ chunkId, citation, highlights, initialP
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  // A kezdő görgetés után igaz; addig nem jelentünk oldalváltást (különben a
+  // mélylink URL-je átmenetileg rossz oldalra íródna).
+  const [settled, setSettled] = useState(false);
+
   useEffect(() => {
-    if (!loading && !error && numPages > 0) onPageChange?.(currentPage);
-  }, [currentPage, loading, error, numPages, onPageChange]);
+    if (settled && !error && numPages > 0) onPageChange?.(currentPage);
+  }, [currentPage, settled, error, numPages, onPageChange]);
 
   const byPage = useMemo(() => {
     const m = new Map<number, number[][]>();
@@ -186,7 +191,6 @@ export default function PdfViewerModal({ chunkId, citation, highlights, initialP
         if (e.isIntersecting) { visibleRef.current.add(pn); renderPageInto(pn); }
         else { visibleRef.current.delete(pn); clearPage(pn); }
       }
-      if (visibleRef.current.size) setCurrentPage(Math.min(...Array.from(visibleRef.current)));
     }, { root, rootMargin: "700px 0px" });
     observerRef.current = io;
     wrapRefs.current.forEach((w) => { if (w) io.observe(w); });
@@ -204,6 +208,8 @@ export default function PdfViewerModal({ chunkId, citation, highlights, initialP
       } else {
         wrapRefs.current[start - 1]?.scrollIntoView({ block: "start" });
       }
+      setCurrentPage(start);
+      setSettled(true);
     });
     for (let p = Math.max(1, start - 1); p <= Math.min(numPages, start + 2); p++) {
       visibleRef.current.add(p);
@@ -211,6 +217,26 @@ export default function PdfViewerModal({ chunkId, citation, highlights, initialP
     }
     return () => io.disconnect();
   }, [numPages, pageDim, initialPage, renderPageInto, clearPage, sortedHls]);
+
+  // Aktuális oldal: amelyik a görgető nézet tetején van (margó nélkül), nem a
+  // renderelési előtöltés (rootMargin) szerinti „látható” halmaz legkisebbje.
+  useEffect(() => {
+    if (!settled || !numPages) return;
+    const cont = scrollRef.current;
+    if (!cont) return;
+    let raf = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const tops = wrapRefs.current.map((w) => (w ? w.offsetTop : Infinity));
+        // 80px tűrés: a kiemelést a nézet tetejétől ~70px-re mutatjuk, ilyenkor is
+        // a kiemelés oldala számít aktuálisnak.
+        setCurrentPage(pageAtScrollTop(tops, cont.scrollTop, 80));
+      });
+    };
+    cont.addEventListener("scroll", onScroll, { passive: true });
+    return () => { cont.removeEventListener("scroll", onScroll); cancelAnimationFrame(raf); };
+  }, [settled, numPages]);
 
   const scrollToPage = useCallback((pageNum: number) => {
     const p = Math.min(Math.max(pageNum, 1), numPages || pageNum);

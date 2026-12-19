@@ -18,7 +18,9 @@ import { trpc } from "@/lib/trpc";
 import { parseViewerParams, withViewerPage } from "@shared/viewerLink";
 
 export default function PdfViewerPage() {
-  const link = parseViewerParams(window.location.search);
+  // Csak az első rendereléskor olvassuk: a görgetés közbeni URL-frissítés
+  // (replaceState) ne töltse újra a dokumentumot.
+  const [link] = useState(() => parseViewerParams(window.location.search));
   const chunkId = link?.chunkId ?? 0;
   const slug = link?.slug ?? "";
   const query = link?.query ?? "";

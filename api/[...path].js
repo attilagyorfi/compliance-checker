@@ -2334,7 +2334,7 @@ __export(pdfSource_exports, {
   resolveLocalPdfPath: () => resolveLocalPdfPath,
   standardsPdfDir: () => standardsPdfDir
 });
-import { existsSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 function standardsPdfDir(env = process.env, cwd = process.cwd()) {
   const configured = env.STANDARDS_PDF_DIR?.trim();
@@ -2353,10 +2353,13 @@ function resolveLocalPdfPath(slug, dir = standardsPdfDir()) {
   if (path.dirname(file) !== root) return null;
   try {
     if (!existsSync(file) || !statSync(file).isFile()) return null;
+    const realRoot = realpathSync(root);
+    const realFile = realpathSync(file);
+    if (path.dirname(realFile) !== realRoot) return null;
+    return realFile;
   } catch {
     return null;
   }
-  return file;
 }
 var DEFAULT_STANDARDS_PDF_DIR;
 var init_pdfSource = __esm({
