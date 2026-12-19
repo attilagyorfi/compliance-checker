@@ -122,3 +122,6 @@ seed-tidb-pdfs.mjs
 ingestion/.venv/
 ingestion/preview/
 ingestion/__pycache__/
+
+# Helyi szabvány-PDF-ek a viewerhez (jogvédett, nem kerül a repóba)
+data/standards-pdf/

@@ -5,19 +5,26 @@
  * keresésre illeszkedő ÖSSZES szakasz SÁRGÁVAL kiemelve (ugyanaz a nézet, mint a
  * modalban, csak külön böngészőfülön — így nyomtatható/menthető is a kiemelésekkel).
  *
- * URL-paraméterek: ?chunk=<chunkId>&slug=<doc-slug>&q=<keresőkifejezés>
+ * URL-paraméterek: ?chunk=<chunkId>&slug=<doc-slug>&page=<pdf-oldal>&q=<keresés>
+ * (lásd shared/viewerLink.ts). A `page` mélylink: arra az oldalra nyit, és görgetés
+ * közben frissül, így az URL mindig az éppen látott oldalra mutat. A `q`
+ * elhagyható: akkor kiemelés nélkül nyílik meg a dokumentum.
  */
 
 import { useEffect, useState } from "react";
 import { Loader2, AlertTriangle } from "lucide-react";
 import PdfViewerModal from "@/components/PdfViewerModal";
 import { trpc } from "@/lib/trpc";
+import { parseViewerParams, withViewerPage } from "@shared/viewerLink";
 
 export default function PdfViewerPage() {
-  const params = new URLSearchParams(window.location.search);
-  const chunkId = Number(params.get("chunk") || 0);
-  const slug = params.get("slug") || "";
-  const query = params.get("q") || "";
+  // Csak az első rendereléskor olvassuk: a görgetés közbeni URL-frissítés
+  // (replaceState) ne töltse újra a dokumentumot.
+  const [link] = useState(() => parseViewerParams(window.location.search));
+  const chunkId = link?.chunkId ?? 0;
+  const slug = link?.slug ?? "";
+  const query = link?.query ?? "";
+  const page = link?.page ?? null;
 
   const [state, setState] = useState<
     | { chunkId: number; citation: string; highlights: { pdfPage: number; bbox: number[] }[]; initialPage: number; sectionCount: number }
@@ -28,7 +35,13 @@ export default function PdfViewerPage() {
 
   useEffect(() => {
     let cancelled = false;
-    if (!chunkId || !slug || !query) { setError("Hiányos hivatkozás — a nézet nem nyitható meg."); return; }
+    if (!chunkId || !slug) { setError("Hiányos hivatkozás — a nézet nem nyitható meg."); return; }
+    if (!query) {
+      // Csak oldalszámos mélylink: kiemelés nélkül, a kért oldalon.
+      document.title = `${slug} — ${page ?? 1}. oldal`;
+      setState({ chunkId, citation: slug, highlights: [], initialPage: page ?? 1, sectionCount: 0 });
+      return;
+    }
     (async () => {
       try {
         const res = await docHlMut.mutateAsync({ query, slug });
@@ -36,7 +49,7 @@ export default function PdfViewerPage() {
         const hl = (res.highlights || [])
           .filter((h) => h.pdfPage && Array.isArray(h.bbox))
           .map((h) => ({ pdfPage: h.pdfPage as number, bbox: h.bbox as number[] }));
-        const initialPage = hl.length ? Math.min(...hl.map((h) => h.pdfPage)) : 1;
+        const initialPage = page ?? (hl.length ? Math.min(...hl.map((h) => h.pdfPage)) : 1);
         const yr = res.editionYear ? ":" + res.editionYear : "";
         const cite = `${res.officialId}${yr} — teljes dokumentum`;
         document.title = `${res.officialId || "Szabvány"} — kiemelt (${query})`;
@@ -47,7 +60,7 @@ export default function PdfViewerPage() {
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chunkId, slug, query]);
+  }, [chunkId, slug, query, page]);
 
   if (error) {
     return (
@@ -73,6 +86,12 @@ export default function PdfViewerPage() {
       highlights={state.highlights}
       initialPage={state.initialPage}
       sectionCount={state.sectionCount}
+      onPageChange={(p) => {
+        const next = withViewerPage(window.location.search, p);
+        if (next !== window.location.search) {
+          window.history.replaceState(window.history.state, "", `${window.location.pathname}${next}`);
+        }
+      }}
       onClose={() => window.close()}
     />
   );

@@ -21,7 +21,12 @@ ingestion/.venv/Scripts/python.exe ingestion/parse_all.py            # [--only 1
 # 2) JSON → TiDB v2 táblák + embedding (a repo gyökeréből)
 node ingestion/ingest-v2.mjs                                          # [--only 1992] [--schema-only]
 ```
-Mindkét lépés idempotens (checksum-alapú skip; változásnál újraír). Slug szerint
+```bash
+# 3) A forrás-PDF-ek a viewerhez: bemásolás a szerver helyi könyvtárába
+#    (STANDARDS_PDF_DIR, alapból data/standards-pdf/<slug>.pdf). Felhőbe nem kerül.
+node ingestion/copy-local-pdfs.mjs                                    # [--only 1992]
+```
+Mindhárom lépés idempotens (checksum-alapú skip; változásnál újraír). Slug szerint
 dedupál (A1 módosítás, kiadás-év, „magyar" változat külön marad).
 
 ## Amit előállít

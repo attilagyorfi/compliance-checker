@@ -31,7 +31,9 @@ export default defineConfig({
     allowedHosts: ["localhost", "127.0.0.1"],
     fs: {
       strict: true,
-      deny: ["**/.*"],
+      // A jogvédett szabvány-PDF-ek és a kinyert szövegük dev módban se legyen
+      // elérhető a Vite /@fs/ útvonalán, belépés nélkül.
+      deny: ["**/.*", "**/data/standards-pdf/**", "**/ingestion/preview/**"],
     },
   },
 });

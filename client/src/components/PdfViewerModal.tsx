@@ -17,6 +17,7 @@ import { createPortal } from "react-dom";
 import { X, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Loader2, ExternalLink, AlertTriangle, Download } from "lucide-react";
 import { toast } from "sonner";
 import { pdfjsLib } from "@/lib/pdf";
+import { pageAtScrollTop } from "@shared/viewerLink";
 
 export interface ViewerHighlight { pdfPage: number; bbox: number[]; }
 
@@ -32,9 +33,11 @@ interface Props {
   asPage?: boolean;
   /** "Megnyitás új lapon" cél — a kiemeléses viewer-oldal URL-je. */
   newTabUrl?: string;
+  /** Az éppen látott oldal változásakor hívódik (pl. az URL `page` mélylinkjéhez). */
+  onPageChange?: (page: number) => void;
 }
 
-export default function PdfViewerModal({ chunkId, citation, highlights, initialPage, sectionCount, onClose, asPage = false, newTabUrl }: Props) {
+export default function PdfViewerModal({ chunkId, citation, highlights, initialPage, sectionCount, onClose, asPage = false, newTabUrl, onPageChange }: Props) {
   const docRef = useRef<any>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const wrapRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -48,6 +51,14 @@ export default function PdfViewerModal({ chunkId, citation, highlights, initialP
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  // A kezdő görgetés után igaz; addig nem jelentünk oldalváltást (különben a
+  // mélylink URL-je átmenetileg rossz oldalra íródna).
+  const [settled, setSettled] = useState(false);
+
+  useEffect(() => {
+    if (settled && !error && numPages > 0) onPageChange?.(currentPage);
+  }, [currentPage, settled, error, numPages, onPageChange]);
 
   const byPage = useMemo(() => {
     const m = new Map<number, number[][]>();
@@ -180,7 +191,6 @@ export default function PdfViewerModal({ chunkId, citation, highlights, initialP
         if (e.isIntersecting) { visibleRef.current.add(pn); renderPageInto(pn); }
         else { visibleRef.current.delete(pn); clearPage(pn); }
       }
-      if (visibleRef.current.size) setCurrentPage(Math.min(...Array.from(visibleRef.current)));
     }, { root, rootMargin: "700px 0px" });
     observerRef.current = io;
     wrapRefs.current.forEach((w) => { if (w) io.observe(w); });
@@ -189,13 +199,17 @@ export default function PdfViewerModal({ chunkId, citation, highlights, initialP
     const start = Math.min(Math.max(initialPage, 1), numPages);
     requestAnimationFrame(() => {
       const cont = scrollRef.current;
-      const first = sortedHls.find((h) => h.pdfPage === start) || sortedHls[0];
+      // Ha a kért oldalon nincs kiemelés (pl. oldalszámos mélylink), az oldal
+      // tetejére görgetünk, nem az első kiemelésre.
+      const first = sortedHls.find((h) => h.pdfPage === start);
       if (cont && first) {
         const w = wrapRefs.current[first.pdfPage - 1];
         if (w) cont.scrollTo({ top: Math.max(0, w.offsetTop + (first.bbox[1] || 0) * scaleRef.current - 70) });
       } else {
         wrapRefs.current[start - 1]?.scrollIntoView({ block: "start" });
       }
+      setCurrentPage(start);
+      setSettled(true);
     });
     for (let p = Math.max(1, start - 1); p <= Math.min(numPages, start + 2); p++) {
       visibleRef.current.add(p);
@@ -203,6 +217,26 @@ export default function PdfViewerModal({ chunkId, citation, highlights, initialP
     }
     return () => io.disconnect();
   }, [numPages, pageDim, initialPage, renderPageInto, clearPage, sortedHls]);
+
+  // Aktuális oldal: amelyik a görgető nézet tetején van (margó nélkül), nem a
+  // renderelési előtöltés (rootMargin) szerinti „látható” halmaz legkisebbje.
+  useEffect(() => {
+    if (!settled || !numPages) return;
+    const cont = scrollRef.current;
+    if (!cont) return;
+    let raf = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const tops = wrapRefs.current.map((w) => (w ? w.offsetTop : Infinity));
+        // 80px tűrés: a kiemelést a nézet tetejétől ~70px-re mutatjuk, ilyenkor is
+        // a kiemelés oldala számít aktuálisnak.
+        setCurrentPage(pageAtScrollTop(tops, cont.scrollTop, 80));
+      });
+    };
+    cont.addEventListener("scroll", onScroll, { passive: true });
+    return () => { cont.removeEventListener("scroll", onScroll); cancelAnimationFrame(raf); };
+  }, [settled, numPages]);
 
   const scrollToPage = useCallback((pageNum: number) => {
     const p = Math.min(Math.max(pageNum, 1), numPages || pageNum);
@@ -312,7 +346,11 @@ export default function PdfViewerModal({ chunkId, citation, highlights, initialP
           <div className="min-w-0">
             <div className="text-sm font-semibold text-text-strong truncate">{citation}</div>
             <div className="text-xs text-text-faint">
-              {multi ? "Teljes dokumentum — görgethető, a sárga kiemelések a releváns szakaszok" : "Forrás-PDF — a kiemelt rész a keresett szakasz"}
+              {multi
+                ? "Teljes dokumentum — görgethető, a sárga kiemelések a releváns szakaszok"
+                : totalSections === 0
+                  ? "Forrás-PDF — teljes dokumentum, görgethető"
+                  : "Forrás-PDF — a kiemelt rész a keresett szakasz"}
             </div>
           </div>
           <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -379,7 +417,7 @@ export default function PdfViewerModal({ chunkId, citation, highlights, initialP
         </div>
 
         {/* Lábléc */}
-        {!error && (
+        {!error && totalSections > 0 && (
           <div className="px-4 py-1.5 border-t text-xs text-text-faint flex items-center gap-2" style={{ borderColor: "var(--line)" }}>
             <span className="inline-block w-3 h-3 rounded-[2px] flex-shrink-0" style={{ backgroundColor: "rgba(255,214,0,0.6)", boxShadow: "0 0 0 1px rgba(230,180,0,0.6)" }} />
             {multi

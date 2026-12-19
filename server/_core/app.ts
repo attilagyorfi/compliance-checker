@@ -158,10 +158,13 @@ export async function createApp(): Promise<Express> {
   });
 
   // ── V2 PDF-proxy (Fázis 4) ─────────────────────────────────────────────────
-  // A viewer innen tölti a szabvány-PDF-et (azonos origin → nincs CORS-gond, és
-  // a privát R2 presigned URL sose kerül a böngészőbe). Csak belépett/demo user
-  // kérheti, mert a szabványok szerzői jogvédettek. A `?page=` csak a viewer
-  // kényelmi paramétere, itt nincs szerepe (a teljes PDF megy vissza).
+  // A viewer innen tölti a szabvány-PDF-et (azonos origin → nincs CORS-gond).
+  // Elsődleges forrás a saját szerver helyi könyvtára (`STANDARDS_PDF_DIR`,
+  // alapból `data/standards-pdf/<slug>.pdf`, lásd server/v2/pdfSource.ts).
+  // Visszafelé kompatibilitás: ha helyi fájl nincs, de a dokumentumnak van
+  // korábban beírt R2-kulcsa, onnan jön. Csak belépett/demo user kérheti, mert a
+  // szabványok szerzői jogvédettek. Az oldalszám (`/viewer?page=`) csak a
+  // viewer paramétere, itt a teljes PDF megy vissza.
   app.get("/api/v2/pdf/:chunkId", async (req, res) => {
     try {
       const user = await resolveUserFromReq(req);
@@ -189,7 +192,25 @@ export async function createApp(): Promise<Express> {
       const first = Array.isArray(qres) ? (qres[0] as unknown) : (qres as unknown);
       const arr = Array.isArray(first) ? first : [];
       const row = arr[0] as { r2Key: string | null; slug: string | null } | undefined;
-      if (!row?.r2Key) {
+      if (!row) {
+        res.status(404).json({ error: "Ehhez a szabványhoz nincs feltöltött PDF." });
+        return;
+      }
+
+      const { resolveLocalPdfPath } = await import("../v2/pdfSource");
+      const localPath = resolveLocalPdfPath(row.slug);
+      if (localPath) {
+        const { readFile } = await import("node:fs/promises");
+        const buf = await readFile(localPath);
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader("Content-Length", String(buf.length));
+        res.setHeader("Content-Disposition", `inline; filename="${row.slug}.pdf"`);
+        res.setHeader("Cache-Control", "private, max-age=3600");
+        res.status(200).end(buf);
+        return;
+      }
+
+      if (!row.r2Key) {
         res.status(404).json({ error: "Ehhez a szabványhoz nincs feltöltött PDF." });
         return;
       }
