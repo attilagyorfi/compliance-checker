@@ -83,7 +83,7 @@ A `.env`-ben ezek számítanak:
 | Változó | Mire jó |
 |---|---|
 | `ANTHROPIC_API_KEY` | Claude-kulcs. Ha megvan, a chat (válasz, átfogalmazás, újrarendezés, elemzés) Claude-dal fut. |
-| `ANTHROPIC_MODEL` | Claude-modell. A `.env.example` a gyors és olcsó `claude-haiku-4-5`-öt adja; ha üresen hagyod, a kód a `claude-opus-5-5`-öt használja. |
+| `ANTHROPIC_MODEL` | Claude-modell. A `.env.example` a gyors és olcsó `claude-haiku-4-5`-öt adja; ha a sort törlöd vagy kikommenteled, a kód a `claude-opus-5-5`-öt használja. Üres értékkel (`ANTHROPIC_MODEL=`) ne hagyd, mert akkor a Claude-hívások hibát adnak. |
 | `OPENAI_API_KEY` | OpenAI-kulcs. Ez adja az embeddinget (szemantikus keresés), és Claude-kulcs nélkül a chatet is. |
 | `LLM_PROVIDER` | Opcionális kényszerítés: `anthropic` vagy `openai`. Csak a hozzá tartozó kulccsal együtt állítsd be. |
 | `LLM_MODEL` | OpenAI chat-modell (alap: `gpt-4o-mini`), csak OpenAI-chatnél számít. |

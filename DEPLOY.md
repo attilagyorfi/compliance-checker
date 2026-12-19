@@ -172,7 +172,7 @@ ANTHROPIC_API_KEY=sk-ant-...
 ANTHROPIC_MODEL=claude-haiku-4-5   # opcionális; ha nincs megadva, claude-opus-5-5
 ```
 
-Modellválasztás: a kereső minden kérdésnél újrarendezi a találatokat, ezért a modell sebessége és ára sokat számít. A `claude-haiku-4-5` gyors és olcsó. A `claude-sonnet-5-5` erősebb, a `claude-opus-5-5` a legerősebb, de lassabb és drágább. Ha nem adod meg az `ANTHROPIC_MODEL`-t, a kód a `claude-opus-5-5`-öt használja.
+Modellválasztás: a kereső minden kérdésnél újrarendezi a találatokat, ezért a modell sebessége és ára sokat számít. A `claude-haiku-4-5` gyors és olcsó. A `claude-sonnet-5-5` erősebb, a `claude-opus-5-5` a legerősebb, de lassabb és drágább. Ha nem veszed fel az `ANTHROPIC_MODEL`-t, a kód a `claude-opus-5-5`-öt használja. Üres értékkel ne vedd fel, mert akkor a Claude-hívások hibát adnak.
 
 ### 3/b. OpenAI – embedding (és ha kell, chat)
 
