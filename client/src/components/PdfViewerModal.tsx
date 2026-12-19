@@ -32,9 +32,11 @@ interface Props {
   asPage?: boolean;
   /** "Megnyitás új lapon" cél — a kiemeléses viewer-oldal URL-je. */
   newTabUrl?: string;
+  /** Az éppen látott oldal változásakor hívódik (pl. az URL `page` mélylinkjéhez). */
+  onPageChange?: (page: number) => void;
 }
 
-export default function PdfViewerModal({ chunkId, citation, highlights, initialPage, sectionCount, onClose, asPage = false, newTabUrl }: Props) {
+export default function PdfViewerModal({ chunkId, citation, highlights, initialPage, sectionCount, onClose, asPage = false, newTabUrl, onPageChange }: Props) {
   const docRef = useRef<any>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const wrapRefs = useRef<(HTMLDivElement | null)[]>([]);
@@ -48,6 +50,10 @@ export default function PdfViewerModal({ chunkId, citation, highlights, initialP
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!loading && !error && numPages > 0) onPageChange?.(currentPage);
+  }, [currentPage, loading, error, numPages, onPageChange]);
 
   const byPage = useMemo(() => {
     const m = new Map<number, number[][]>();
@@ -189,7 +195,9 @@ export default function PdfViewerModal({ chunkId, citation, highlights, initialP
     const start = Math.min(Math.max(initialPage, 1), numPages);
     requestAnimationFrame(() => {
       const cont = scrollRef.current;
-      const first = sortedHls.find((h) => h.pdfPage === start) || sortedHls[0];
+      // Ha a kért oldalon nincs kiemelés (pl. oldalszámos mélylink), az oldal
+      // tetejére görgetünk, nem az első kiemelésre.
+      const first = sortedHls.find((h) => h.pdfPage === start);
       if (cont && first) {
         const w = wrapRefs.current[first.pdfPage - 1];
         if (w) cont.scrollTo({ top: Math.max(0, w.offsetTop + (first.bbox[1] || 0) * scaleRef.current - 70) });
@@ -312,7 +320,11 @@ export default function PdfViewerModal({ chunkId, citation, highlights, initialP
           <div className="min-w-0">
             <div className="text-sm font-semibold text-text-strong truncate">{citation}</div>
             <div className="text-xs text-text-faint">
-              {multi ? "Teljes dokumentum — görgethető, a sárga kiemelések a releváns szakaszok" : "Forrás-PDF — a kiemelt rész a keresett szakasz"}
+              {multi
+                ? "Teljes dokumentum — görgethető, a sárga kiemelések a releváns szakaszok"
+                : totalSections === 0
+                  ? "Forrás-PDF — teljes dokumentum, görgethető"
+                  : "Forrás-PDF — a kiemelt rész a keresett szakasz"}
             </div>
           </div>
           <div className="flex items-center gap-1.5 flex-shrink-0">
@@ -379,7 +391,7 @@ export default function PdfViewerModal({ chunkId, citation, highlights, initialP
         </div>
 
         {/* Lábléc */}
-        {!error && (
+        {!error && totalSections > 0 && (
           <div className="px-4 py-1.5 border-t text-xs text-text-faint flex items-center gap-2" style={{ borderColor: "var(--line)" }}>
             <span className="inline-block w-3 h-3 rounded-[2px] flex-shrink-0" style={{ backgroundColor: "rgba(255,214,0,0.6)", boxShadow: "0 0 0 1px rgba(230,180,0,0.6)" }} />
             {multi

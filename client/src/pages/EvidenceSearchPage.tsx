@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import Header from "@/components/Header";
 import PdfViewerModal from "@/components/PdfViewerModal";
+import { buildViewerUrl as buildViewerLink } from "@shared/viewerLink";
 import { pdfjsLib } from "@/lib/pdf";
 import { trpc } from "@/lib/trpc";
 
@@ -128,8 +129,8 @@ export default function EvidenceSearchPage() {
   >(null);
 
   // "Megnyitás új lapon" cél: a kiemeléses, teljes-képernyős viewer-oldal.
-  const buildViewerUrl = (hit: any) =>
-    `/viewer?chunk=${hit.chunkId}&slug=${encodeURIComponent(hit.slug || "")}&q=${encodeURIComponent(lastQuery || question)}`;
+  const buildViewerUrl = (hit: any, page: number | null = hit.pdfPage ?? null) =>
+    buildViewerLink({ chunkId: hit.chunkId, slug: hit.slug, page, query: lastQuery || question });
   const [openingDoc, setOpeningDoc] = useState<number | null>(null);
   const [reportBusy, setReportBusy] = useState(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -167,7 +168,7 @@ export default function EvidenceSearchPage() {
         highlights: hl,
         initialPage,
         sectionCount: hl.length,
-        newTabUrl: buildViewerUrl(hit),
+        newTabUrl: buildViewerUrl(hit, initialPage),
       });
     } catch {
       toast.error("Nem sikerült betölteni a dokumentum kiemeléseit.");

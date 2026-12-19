@@ -2326,6 +2326,46 @@ var init_search = __esm({
   }
 });
 
+// server/v2/pdfSource.ts
+var pdfSource_exports = {};
+__export(pdfSource_exports, {
+  DEFAULT_STANDARDS_PDF_DIR: () => DEFAULT_STANDARDS_PDF_DIR,
+  isSafeSlug: () => isSafeSlug,
+  resolveLocalPdfPath: () => resolveLocalPdfPath,
+  standardsPdfDir: () => standardsPdfDir
+});
+import { existsSync, statSync } from "node:fs";
+import path from "node:path";
+function standardsPdfDir(env = process.env, cwd = process.cwd()) {
+  const configured = env.STANDARDS_PDF_DIR?.trim();
+  return path.resolve(cwd, configured || DEFAULT_STANDARDS_PDF_DIR);
+}
+function isSafeSlug(slug) {
+  if (!slug || slug.length > 200) return false;
+  if (!/^[A-Za-z0-9._-]+$/.test(slug)) return false;
+  if (slug.includes("..") || slug.startsWith(".")) return false;
+  return true;
+}
+function resolveLocalPdfPath(slug, dir = standardsPdfDir()) {
+  if (!isSafeSlug(slug)) return null;
+  const root = path.resolve(dir);
+  const file = path.resolve(root, `${slug}.pdf`);
+  if (path.dirname(file) !== root) return null;
+  try {
+    if (!existsSync(file) || !statSync(file).isFile()) return null;
+  } catch {
+    return null;
+  }
+  return file;
+}
+var DEFAULT_STANDARDS_PDF_DIR;
+var init_pdfSource = __esm({
+  "server/v2/pdfSource.ts"() {
+    "use strict";
+    DEFAULT_STANDARDS_PDF_DIR = path.join("data", "standards-pdf");
+  }
+});
+
 // server/_core/suppressWarnings.ts
 var originalEmitWarning = process.emitWarning.bind(process);
 process.emitWarning = ((warning, ...args) => {
@@ -6161,7 +6201,23 @@ async function createApp() {
       const first = Array.isArray(qres) ? qres[0] : qres;
       const arr = Array.isArray(first) ? first : [];
       const row = arr[0];
-      if (!row?.r2Key) {
+      if (!row) {
+        res.status(404).json({ error: "Ehhez a szabv\xE1nyhoz nincs felt\xF6lt\xF6tt PDF." });
+        return;
+      }
+      const { resolveLocalPdfPath: resolveLocalPdfPath2 } = await Promise.resolve().then(() => (init_pdfSource(), pdfSource_exports));
+      const localPath = resolveLocalPdfPath2(row.slug);
+      if (localPath) {
+        const { readFile } = await import("node:fs/promises");
+        const buf2 = await readFile(localPath);
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader("Content-Length", String(buf2.length));
+        res.setHeader("Content-Disposition", `inline; filename="${row.slug}.pdf"`);
+        res.setHeader("Cache-Control", "private, max-age=3600");
+        res.status(200).end(buf2);
+        return;
+      }
+      if (!row.r2Key) {
         res.status(404).json({ error: "Ehhez a szabv\xE1nyhoz nincs felt\xF6lt\xF6tt PDF." });
         return;
       }
