@@ -22,8 +22,9 @@ vektor-kereséshez használt `embedding_vec` oszloppal együtt.
 | `DEMO_PASSWORD` | **a bemutató jelszava** — ettől jelenik meg a „Demo belépés" a login oldalon |
 | `NODE_ENV` | `production` |
 
-A két AI-kulcsból legalább egy kell. Ajánlott mindkettő: Claude a válaszokhoz,
-OpenAI a szemantikus kereséshez.
+A két AI-kulcsból legalább egy kell. A `.env.example` mostani beállítása csak
+Claude. Az OpenAI-kulcs akkor kell, ha szemantikus (jelentés szerinti) keresést
+is szeretnél.
 
 Opcionális: `ANTHROPIC_MODEL`, `LLM_PROVIDER`, `LLM_MODEL`, `EMBEDDING_MODEL`,
 `LLM_MAX_TOKENS` (lásd „AI-szolgáltatók”), `DEMO_USER_EMAIL`, valamint az
@@ -155,7 +156,7 @@ Két külön feladat van, és a kettő más szolgáltatón fut:
 | Claude + OpenAI (ajánlott) | Claude | OpenAI |
 | csak Claude | Claude | nincs, a kereső kulcsszóval és Claude-os újrarendezéssel megy |
 | csak OpenAI | OpenAI | OpenAI |
-| egyik sem | nincs, az AI-s funkciók hibát adnak | nincs |
+| egyik sem | nincs, az AI-s funkciók (pl. compliance-elemzés, régi kereső) hibát adnak | a v2 kereső csak kulcsszóra keres, újrarendezés nélkül |
 
 Deploy után a `https://<projekt>.vercel.app/api/health` megmutatja, mi él: `hasAnthropicKey`, `hasOpenAiKey` és `chatProvider`. Titkot nem ad vissza.
 
@@ -200,7 +201,7 @@ A fő kereső (`/search`) a v2, hivatkozás-központú motor: szakaszt, oldalsz�
 
 A tervben szereplő `SEARCH_ENGINE=v2` kapcsolót a kód nem olvassa. A v2 kereső mindig be van kapcsolva, ezt az env-változót nem kell beállítani. A régi motorra a `client/src/App.tsx` útvonalainak átírásával lehet visszaállni.
 
-A v2 kereső OpenAI-kulccsal szemantikus és kulcsszavas ágat is futtat. OpenAI-kulcs nélkül csak a kulcsszavas ág fut, magyar szótövezéssel és szinonimákkal. A találatokat mindkét esetben a chat-modell rendezi újra.
+A v2 kereső OpenAI-kulccsal szemantikus és kulcsszavas ágat is futtat. OpenAI-kulcs nélkül csak a kulcsszavas ág fut, magyar szótövezéssel és szinonimákkal. Ha van chat-kulcs, a találatokat a chat-modell rendezi újra. Ha nincs, a kereső akkor is ad találatot, csak újrarendezés nélkül.
 
 ---
 
@@ -248,7 +249,7 @@ R2_ACCESS_KEY_ID=...
 R2_SECRET_ACCESS_KEY=...
 R2_BUCKET=compliance-checker-prod
 
-# AI (3. lépésből) – legalább az egyik kulcs kell, ajánlott mindkettő
+# AI (3. lépésből) – legalább az egyik kulcs kell; OpenAI csak a szemantikus kereséshez
 ANTHROPIC_API_KEY=sk-ant-...        # chat (Claude)
 ANTHROPIC_MODEL=claude-haiku-4-5    # opcionális, alap: claude-opus-5-5
 OPENAI_API_KEY=sk-proj-...          # embedding (és Claude-kulcs nélkül a chat is)
@@ -325,7 +326,7 @@ Belépés után:
 1. **`/projects`** → "Új projekt" → "Tesztprojekt" — sikeres?
 2. **`/knowledge-base`** → drag-drop egy kis PDF-et — sikeres feltöltés? (R2 tesztelés)
 3. **`/regulations`** → "Új jogszabály" → URL-alapú forrás. "Letöltés" gomb működik?
-4. **`/search`** → "Mik a tűzállósági követelmények?" — jönnek találatok hivatkozással? (AI-kulcsok tesztelése; a `/api/health` `chatProvider` mezője mutatja, melyik szolgáltató fut)
+4. **`/search`** → "Mik a tűzállósági követelmények?" — jönnek találatok hivatkozással? A kulcsokat ez nem teszteli, mert találat kulcs nélkül is jön. Azt a `/api/health` mutatja: `chatProvider` (melyik szolgáltató írja a választ) és `hasOpenAiKey`.
 5. **`/admin`** → 1 user látszódik (te), stats grid mutatja az 1 projektet, 0/1/0 stb. számokat.
 6. **Bell-ikon** → 0 értesítés (vagy 1, ha egy projekt-tagot adtál hozzá magadnak).
 7. **`/settings`** → "Megjelenés" → Sötét téma kapcsoló működik?

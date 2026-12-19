@@ -12,7 +12,7 @@ Ez az útmutató bemutatja, hogyan futtasd a Compliance Checker alkalmazást a s
 
 ## Mit NEM kapsz lokálisan alapból
 
-- **AI**: a Szabványkereső és a compliance-elemzés csak AI-kulccsal megy. A chat Claude-dal (`ANTHROPIC_API_KEY`) vagy OpenAI-jal (`OPENAI_API_KEY`) fut, az embedding mindig OpenAI. Részletek lent, az „AI-kulcsok lokálisan” részben. A UI kulcs nélkül is körbenézhető.
+- **AI**: a compliance-elemzés és a régi kereső (`/search-legacy`) csak AI-kulccsal megy. A Szabványkereső kulcs nélkül is ad találatot, de csak kulcsszóra keres, újrarendezés nélkül. A chat Claude-dal (`ANTHROPIC_API_KEY`) vagy OpenAI-jal (`OPENAI_API_KEY`) fut, az embedding mindig OpenAI. Részletek lent, az „AI-kulcsok lokálisan” részben. A UI kulcs nélkül is körbenézhető.
 - **Object storage**: dokumentum-feltöltés csak `R2_*` env-ekkel (Cloudflare R2) vagy legacy `BUILT_IN_FORGE_*`-szal.
 - **Email-küldés**: a magic-link e-mail jelenleg csak a szerver console-ra logolódik (a linket onnan kell kimásolni). M5+ tartalmaz majd valódi SMTP/Resend integrációt.
 
@@ -192,4 +192,4 @@ Plusz prod-on a `.env` fájl nincs jelen, az env-változókat a Vercel adja (lá
 
 **A protected endpointok 401/UNAUTHORIZED-ot adnak** → a `LOCAL_DEV_USER_ID` env nincs beállítva, vagy nem a `seed-dev-user.mjs`-szel létrehozott ID-re mutat. Restartolj `pnpm dev`-et az env-frissítés után.
 
-**A Szabványkereső "LLM hiba"-t ad** → valószínűleg nincs AI-kulcs. Állítsd be az `ANTHROPIC_API_KEY`-t vagy az `OPENAI_API_KEY`-t a `.env`-ben, majd indítsd újra a `pnpm dev`-et. A `/api/health` `chatProvider` mezője ilyenkor `null`.
+**A compliance-elemzés vagy a régi kereső (`/search-legacy`) hibát ad, vagy a Szabványkereső találatai gyengén vannak sorba rendezve** → valószínűleg nincs AI-kulcs. Állítsd be az `ANTHROPIC_API_KEY`-t vagy az `OPENAI_API_KEY`-t a `.env`-ben, majd indítsd újra a `pnpm dev`-et. A `/api/health` `chatProvider` mezője ilyenkor `null`.
