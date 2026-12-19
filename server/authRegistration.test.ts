@@ -41,8 +41,7 @@ function setup(minMagicLinkMs = 0) {
     baseURL: BASE,
     minMagicLinkMs,
   });
-  // A memória-adapter nem ad magától azonosítót, ezért itt sorszámoz.
-  const auth = betterAuth({ ...options, advanced: { database: { generateId: "serial" } } });
+  const auth = betterAuth(options);
   const post = (path: string, body: unknown) =>
     auth.handler(
       new Request(`${BASE}/api/auth${path}`, {
@@ -151,6 +150,13 @@ describe("meglévő felhasználó", () => {
     expect(res.headers.get("set-cookie") ?? "").not.toContain("session_token");
     expect(db.user).toHaveLength(0);
     expect(db.session).toHaveLength(0);
+  });
+});
+
+describe("beállítás", () => {
+  it("az azonosítót az adatbázis sorszámozza (MySQL-en ez kell a beszúrt sor visszaolvasásához)", () => {
+    const options = createAuthOptions({ database: memoryAdapter({}), secret: "x".repeat(40), baseURL: BASE });
+    expect(options.advanced.database.generateId).toBe("serial");
   });
 });
 
