@@ -5743,11 +5743,14 @@ function createAuthOptions({
     baseURL,
     basePath: "/api/auth",
     // Az ID-k INT autoincrement, nem UUID — a meglévő FK-k (analyses.userId
-    // stb.) miatt fontos. better-auth `generateId: false` esetén nem
-    // generál ID-t a kliens-oldalon, hagyja a DB-nek (auto-increment).
+    // stb.) miatt fontos. A `"serial"` mellett a better-auth nem generál ID-t,
+    // hagyja a DB-nek (auto-increment), és MySQL-en a beszúrt sort a kapott
+    // insertId alapján olvassa vissza. A korábbi `false` az 1.7-es
+    // drizzle-adapterrel MySQL-en nem találja meg a beszúrt verification-sort,
+    // és a belépési link kérése 500-as hibával elbukik.
     advanced: {
       database: {
-        generateId: false
+        generateId: "serial"
       }
     },
     // Default user-fields a mi users-schema-nkat tükrözi. emailVerified +

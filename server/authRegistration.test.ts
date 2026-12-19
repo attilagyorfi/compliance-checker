@@ -41,8 +41,7 @@ function setup(minMagicLinkMs = 0) {
     baseURL: BASE,
     minMagicLinkMs,
   });
-  // A memória-adapter nem ad magától azonosítót, ezért itt sorszámoz.
-  const auth = betterAuth({ ...options, advanced: { database: { generateId: "serial" } } });
+  const auth = betterAuth(options);
   const post = (path: string, body: unknown) =>
     auth.handler(
       new Request(`${BASE}/api/auth${path}`, {
@@ -151,6 +150,59 @@ describe("meglévő felhasználó", () => {
     expect(res.headers.get("set-cookie") ?? "").not.toContain("session_token");
     expect(db.user).toHaveLength(0);
     expect(db.session).toHaveLength(0);
+  });
+});
+
+describe("beállítás", () => {
+  it("az azonosítót az adatbázis sorszámozza (MySQL-en ez kell a beszúrt sor visszaolvasásához)", () => {
+    const options = createAuthOptions({ database: memoryAdapter({}), secret: "x".repeat(40), baseURL: BASE });
+    expect(options.advanced.database.generateId).toBe("serial");
+  });
+});
+
+describe("kilépés és admin által felvett felhasználó", () => {
+  const signIn = async (auth: ReturnType<typeof setup>["auth"]) => {
+    const res = await auth.handler(new Request(linkFromMail()));
+    return res.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+  };
+
+  it("a kilépés (a kliens hívásával azonos kérés) megszünteti a munkamenetet", async () => {
+    const { db, auth, post } = setup();
+    await requestLink(post, KNOWN);
+    const cookie = await signIn(auth);
+    expect(db.session).toHaveLength(1);
+
+    // Ugyanúgy, ahogy a useAuth.logout küldi: POST, JSON fejléc, törzs nélkül.
+    const res = await auth.handler(
+      new Request(`${BASE}/api/auth/sign-out`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: BASE, cookie },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(db.session).toHaveLength(0);
+    const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
+    expect(session).toBeNull();
+  });
+
+  it("az admin által később felvett felhasználó be tud lépni", async () => {
+    const { db, auth, post } = setup();
+    // Az admin.createUser közvetlenül a users táblába ír, a better-auth megkerülésével.
+    db.user!.push({
+      id: 2,
+      email: "uj@example.com",
+      name: "Új Felhasználó",
+      emailVerified: false,
+      image: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    await requestLink(post, "uj@example.com");
+    expect(send).toHaveBeenCalledTimes(1);
+    const cookie = await signIn(auth);
+    const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
+    expect(session?.user.email).toBe("uj@example.com");
+    expect(db.user).toHaveLength(2);
   });
 });
 
